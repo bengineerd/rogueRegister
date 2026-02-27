@@ -68,6 +68,35 @@ static bool parseIndexedVarPath( const std::string & varPath, std::string & base
 	return true;
 }
 
+template<class R> static int fixedReadValue( const char * functionName, rim::VariablePtr pVar, int32_t index, R & valueRet )
+{
+	(void) valueRet;
+	printf( "%s error: %s is Fixed; use double type for read\n", functionName, pVar->path().c_str() );
+	return -1;
+}
+
+template<> int fixedReadValue<double>( const char * functionName, rim::VariablePtr pVar, int32_t index, double & valueRet )
+{
+	(void) functionName;
+	valueRet = pVar->getFixed( index );
+	return 0;
+}
+
+template<class R> static int fixedWriteValue( const char * functionName, rim::VariablePtr pVar, int32_t index, const R & value )
+{
+	(void) value;
+	printf( "%s error: %s is Fixed; use double type for write\n", functionName, pVar->path().c_str() );
+	return -1;
+}
+
+template<> int fixedWriteValue<double>( const char * functionName, rim::VariablePtr pVar, int32_t index, const double & value )
+{
+	(void) functionName;
+	double fixedValue = value;
+	pVar->setFixed( fixedValue, index );
+	return 0;
+}
+
 // TODO Move to new file: src/rogue/memory/interfaces/memory/Constants.cpp
 // TODO Rename BlockProcessingType2String()?
 // TODO Rename rim::Variable::getTypeName()?
@@ -415,8 +444,17 @@ template<class R> int pgpRogueLib::readVarPath( const char * pszVarPath, R & val
 
 	try
 	{
-		pVar->getValue( valueRet );
-		status = 0;
+		if ( pVar->modelId() == rim::Fixed )
+		{
+			status = fixedReadValue( functionName, pVar, -1, valueRet );
+			if ( status != 0 )
+				return -1;
+		}
+		else
+		{
+			pVar->getValue( valueRet );
+			status = 0;
+		}
 	}
 	catch ( rogue::GeneralError & e )
 	{
@@ -510,7 +548,16 @@ template<class R> int pgpRogueLib::readVarPath( const char * pszVarPath, R & val
 	}
 	try
 	{
-		pVar->getValue( valueRet, index );
+		if ( pVar->modelId() == rim::Fixed )
+		{
+			int status = fixedReadValue( functionName, pVar, static_cast<int32_t>(index), valueRet );
+			if ( status != 0 )
+				return -1;
+		}
+		else
+		{
+			pVar->getValue( valueRet, index );
+		}
 		return 0;
 	}
 	catch ( rogue::GeneralError & e )
@@ -558,7 +605,16 @@ template<class R> int pgpRogueLib::writeVarPath( rim::VariablePtr pVar, const R 
 
 	try
 	{
-		pVar->setValue( value );
+		if ( pVar->modelId() == rim::Fixed )
+		{
+			int writeStatus = fixedWriteValue( functionName, pVar, -1, value );
+			if ( writeStatus != 0 )
+				return -1;
+		}
+		else
+		{
+			pVar->setValue( value );
+		}
 		status = 0;
 		if ( pVar->mode() != std::string("WO") )
 		{
@@ -672,7 +728,16 @@ template<class R> int pgpRogueLib::writeVarPath( const char * pszVarPath, const 
 	}
 	try
 	{
-		pVar->setValue( value, index );
+		if ( pVar->modelId() == rim::Fixed )
+		{
+			int writeStatus = fixedWriteValue( functionName, pVar, static_cast<int32_t>(index), value );
+			if ( writeStatus != 0 )
+				return -1;
+		}
+		else
+		{
+			pVar->setValue( value, index );
+		}
 		return 0;
 	}
 	catch ( rogue::GeneralError & e )
@@ -794,7 +859,6 @@ void pgpRogueLib::setVariable( const std::string & rootPath, const char * pszVar
 		{
 		case rim::Bytes:
 		case rim::Custom:
-		case rim::Fixed:
 		case rim::PyFunc:
 		case rim::String:
 		default:
@@ -817,6 +881,10 @@ void pgpRogueLib::setVariable( const std::string & rootPath, const char * pszVar
 			writeVarPath( varPath.str().c_str(), fValue );
 			break;
 		case rim::Double:
+			dValue	= static_cast<double>(value);
+			writeVarPath( varPath.str().c_str(), dValue );
+			break;
+		case rim::Fixed:
 			dValue	= static_cast<double>(value);
 			writeVarPath( varPath.str().c_str(), dValue );
 			break;
@@ -870,6 +938,7 @@ void pgpRogueLib::showVariable( const char * pszVarPath, bool verbose )
 			printf( "%s: %f\n", varPath.c_str(), pVar->getDouble() );
 			break;
 		case rim::Fixed:
+			printf( "%s: %f\n", varPath.c_str(), pVar->getFixed() );
 			break;
 		case rim::Custom:
 			break;
