@@ -25,6 +25,7 @@
 #include <sys/stat.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <typeinfo>
 #include <unistd.h>
 
@@ -48,6 +49,24 @@ namespace rim = rogue::interfaces::memory;
 typedef	std::map< std::string, rim::VariablePtr >	mapVarPtr_t;
 
 int		DEBUG_PGP_ROGUE_LIB	= 0;
+
+static bool parseIndexedVarPath( const std::string & varPath, std::string & basePath, size_t & indexRet )
+{
+	size_t closePos = varPath.rfind( ']' );
+	size_t openPos = varPath.rfind( '[' );
+	if ( openPos == std::string::npos || closePos == std::string::npos || closePos < openPos || closePos != varPath.length()-1 )
+		return false;
+	std::string idxStr = varPath.substr( openPos + 1, closePos - openPos - 1 );
+	if ( idxStr.empty() )
+		return false;
+	char * pEnd = NULL;
+	unsigned long idx = strtoul( idxStr.c_str(), &pEnd, 10 );
+	if ( pEnd == NULL || *pEnd != '\0' )
+		return false;
+	basePath = varPath.substr( 0, openPos );
+	indexRet = static_cast<size_t>(idx);
+	return true;
+}
 
 // TODO Move to new file: src/rogue/memory/interfaces/memory/Constants.cpp
 // TODO Rename BlockProcessingType2String()?
@@ -386,6 +405,10 @@ template<class R> int pgpRogueLib::readVarPath( const char * pszVarPath, R & val
 	pVar = getVariable( varPath );
 	if ( !pVar )
 	{
+		std::string	basePath;
+		size_t		index	= 0;
+		if ( parseIndexedVarPath( varPath, basePath, index ) )
+			return readVarPath( basePath.c_str(), valueRet, index );
 		printf( "%s error: %s not found!\n", functionName, varPath.c_str() );
 		return -1;
 	}
@@ -432,6 +455,80 @@ template int pgpRogueLib::readVarPath( const char * pszVarPath, double		& valueR
 template int pgpRogueLib::readVarPath( const char * pszVarPath, int64_t		& valueRet );
 template int pgpRogueLib::readVarPath( const char * pszVarPath, uint64_t	& valueRet );
 template int pgpRogueLib::readVarPath( const char * pszVarPath, std::string	& valueRet );
+
+template<class R> int pgpRogueLib::readVarPath( const char * pszVarPath, std::vector<R> & valuesRet )
+{
+	const char *	functionName = "pgpRogueLib::readVarPath(vector)";
+	std::string		varPath( pszVarPath );
+	rim::VariablePtr	pVar = getVariable( varPath );
+	if ( !pVar )
+	{
+		printf( "%s error: %s not found!\n", functionName, varPath.c_str() );
+		return -1;
+	}
+
+	uint32_t nValues = pVar->numValues();
+	valuesRet.clear();
+
+	// Rogue uses numValues==0 for scalar variables.
+	if ( nValues == 0 )
+	{
+		R value;
+		int status = readVarPath( pszVarPath, value );
+		if ( status == 0 )
+			valuesRet.push_back( value );
+		return status;
+	}
+
+	valuesRet.resize( nValues );
+	for ( uint32_t idx = 0; idx < nValues; idx++ )
+	{
+		R value;
+		int status = readVarPath( pszVarPath, value, idx );
+		if ( status )
+			return status;
+		valuesRet[idx] = value;
+	}
+	return 0;
+}
+
+template int pgpRogueLib::readVarPath( const char * pszVarPath, std::vector<bool>			& valuesRet );
+template int pgpRogueLib::readVarPath( const char * pszVarPath, std::vector<double>		& valuesRet );
+template int pgpRogueLib::readVarPath( const char * pszVarPath, std::vector<int64_t>		& valuesRet );
+template int pgpRogueLib::readVarPath( const char * pszVarPath, std::vector<uint64_t>		& valuesRet );
+template int pgpRogueLib::readVarPath( const char * pszVarPath, std::vector<std::string>	& valuesRet );
+
+template<class R> int pgpRogueLib::readVarPath( const char * pszVarPath, R & valueRet, size_t index )
+{
+	const char *	functionName = "pgpRogueLib::readVarPath(indexed)";
+	std::string		varPath( pszVarPath );
+	rim::VariablePtr	pVar = getVariable( varPath );
+	if ( !pVar )
+	{
+		printf( "%s error: %s not found!\n", functionName, varPath.c_str() );
+		return -1;
+	}
+	try
+	{
+		pVar->getValue( valueRet, index );
+		return 0;
+	}
+	catch ( rogue::GeneralError & e )
+	{
+		printf( "%s %s[%zu] rogue error: %s!\n", functionName, varPath.c_str(), index, e.what() );
+	}
+	catch ( std::exception & e )
+	{
+		printf( "%s %s[%zu] error: %s!\n", functionName, varPath.c_str(), index, e.what() );
+	}
+	return -1;
+}
+
+template int pgpRogueLib::readVarPath( const char * pszVarPath, bool		& valueRet, size_t index );
+template int pgpRogueLib::readVarPath( const char * pszVarPath, double		& valueRet, size_t index );
+template int pgpRogueLib::readVarPath( const char * pszVarPath, int64_t		& valueRet, size_t index );
+template int pgpRogueLib::readVarPath( const char * pszVarPath, uint64_t	& valueRet, size_t index );
+template int pgpRogueLib::readVarPath( const char * pszVarPath, std::string	& valueRet, size_t index );
 
 template<class R> int pgpRogueLib::writeVarPath( rim::VariablePtr pVar, const R & value )
 {
@@ -502,6 +599,10 @@ template<class R> int pgpRogueLib::writeVarPath( const char * pszVarPath, const 
 	pVar = getVariable( varPath );
 	if ( !pVar )
 	{
+		std::string	basePath;
+		size_t		index	= 0;
+		if ( parseIndexedVarPath( varPath, basePath, index ) )
+			return writeVarPath( basePath.c_str(), value, index );
 		printf( "%s error: %s not found!\n", functionName, varPath.c_str() );
 		return -1;
 	}
@@ -512,6 +613,83 @@ template int pgpRogueLib::writeVarPath( const char * pszVarPath, const bool		& v
 template int pgpRogueLib::writeVarPath( const char * pszVarPath, const double	& value );
 template int pgpRogueLib::writeVarPath( const char * pszVarPath, const int64_t	& value );
 template int pgpRogueLib::writeVarPath( const char * pszVarPath, const uint64_t	& value );
+
+template<class R> int pgpRogueLib::writeVarPath( const char * pszVarPath, const std::vector<R> & values )
+{
+	const char *	functionName = "pgpRogueLib::writeVarPath(vector)";
+	std::string		varPath( pszVarPath );
+	rim::VariablePtr	pVar = getVariable( varPath );
+	if ( !pVar )
+	{
+		printf( "%s error: %s not found!\n", functionName, varPath.c_str() );
+		return -1;
+	}
+
+	uint32_t nValues = pVar->numValues();
+
+	// Rogue uses numValues==0 for scalar variables.
+	if ( nValues == 0 )
+	{
+		if ( values.size() != 1 )
+		{
+			printf( "%s error: %s is scalar but vector size=%zu\n", functionName, varPath.c_str(), values.size() );
+			return -1;
+		}
+		return writeVarPath( pszVarPath, values[0] );
+	}
+
+	if ( values.size() != static_cast<size_t>(nValues) )
+	{
+		printf( "%s error: %s expected %u values but got %zu\n",
+				functionName, varPath.c_str(), nValues, values.size() );
+		return -1;
+	}
+
+	for ( uint32_t idx = 0; idx < nValues; idx++ )
+	{
+		int status = writeVarPath( pszVarPath, values[idx], idx );
+		if ( status )
+			return status;
+	}
+	return 0;
+}
+
+template int pgpRogueLib::writeVarPath( const char * pszVarPath, const std::vector<bool>			& values );
+template int pgpRogueLib::writeVarPath( const char * pszVarPath, const std::vector<double>		& values );
+template int pgpRogueLib::writeVarPath( const char * pszVarPath, const std::vector<int64_t>		& values );
+template int pgpRogueLib::writeVarPath( const char * pszVarPath, const std::vector<uint64_t>		& values );
+template int pgpRogueLib::writeVarPath( const char * pszVarPath, const std::vector<std::string>	& values );
+
+template<class R> int pgpRogueLib::writeVarPath( const char * pszVarPath, const R & value, size_t index )
+{
+	const char *	functionName = "pgpRogueLib::writeVarPath(indexed)";
+	std::string		varPath( pszVarPath );
+	rim::VariablePtr	pVar = getVariable( varPath );
+	if ( !pVar )
+	{
+		printf( "%s error: %s not found!\n", functionName, varPath.c_str() );
+		return -1;
+	}
+	try
+	{
+		pVar->setValue( value, index );
+		return 0;
+	}
+	catch ( rogue::GeneralError & e )
+	{
+		printf( "%s %s[%zu] rogue error: %s!\n", functionName, varPath.c_str(), index, e.what() );
+	}
+	catch ( std::exception & e )
+	{
+		printf( "%s %s[%zu] error: %s!\n", functionName, varPath.c_str(), index, e.what() );
+	}
+	return -1;
+}
+
+template int pgpRogueLib::writeVarPath( const char * pszVarPath, const bool		& value, size_t index );
+template int pgpRogueLib::writeVarPath( const char * pszVarPath, const double	& value, size_t index );
+template int pgpRogueLib::writeVarPath( const char * pszVarPath, const int64_t	& value, size_t index );
+template int pgpRogueLib::writeVarPath( const char * pszVarPath, const uint64_t	& value, size_t index );
 
 template int pgpRogueLib::writeVarPath( rim::VariablePtr pVar, const bool		& value );
 template int pgpRogueLib::writeVarPath( rim::VariablePtr pVar, const double		& value );
@@ -758,4 +936,3 @@ void pgpRogueLib::disconnect( )
 	m_pAxiMemMap.reset();
 #endif
 }
-

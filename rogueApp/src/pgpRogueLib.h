@@ -20,6 +20,8 @@
 #include <memory>
 #include <string>
 #include <string.h>
+#include <stddef.h>
+#include <vector>
 
 // rogue headers 
 #include <rogue/Helpers.h>
@@ -118,7 +120,11 @@ public:		//	Public member functions
 
 #endif
 	template<class R> int readVarPath(	const char * pVarPath, R & valueRet );
+	template<class R> int readVarPath(	const char * pVarPath, std::vector<R> & valuesRet );
+	template<class R> int readVarPath(	const char * pVarPath, R & valueRet, size_t index );
 	template<class R> int writeVarPath(	const char * pVarPath, const R & value );
+	template<class R> int writeVarPath(	const char * pVarPath, const std::vector<R> & values );
+	template<class R> int writeVarPath(	const char * pVarPath, const R & value, size_t index );
 	template<class R> int writeVarPath( rogue::interfaces::memory::VariablePtr pVar, const R & value );
 
 private:
